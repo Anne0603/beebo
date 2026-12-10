@@ -306,7 +306,7 @@ input[type=file]{display:none;}
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithCredential, reauthenticateWithPopup, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getFirestore, doc, getDoc, setDoc, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, deleteDoc, getDocs, arrayUnion, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, doc, getDoc, setDoc, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, deleteDoc, getDocs, arrayUnion, enableIndexedDbPersistence, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyB7ItJLps_FErzeQ-1s9WtS7XfercGt4i4",
@@ -839,7 +839,7 @@ window.startPairingCountdown = function(expiry, el) {
   window._db = db;
   window._auth = auth;
   // 暴露 Firestore 操作給非 module script 使用
-  window._fsOps = { collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, doc, getDoc, setDoc, deleteDoc, getDocs, arrayUnion };
+  window._fsOps = { collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, doc, getDoc, setDoc, deleteDoc, getDocs, arrayUnion, Timestamp };
 
   // ── 留言系統 ──
   // Firestore 結構：couples/{coupleId}/messages/{msgId}
@@ -8836,6 +8836,19 @@ async function exportData(){
   updateLastExportDisplay();
   showToast('資料已匯出 ✓');
 }
+// 匯出時 Firestore Timestamp 會變成 {seconds, nanoseconds}，匯入前遞迴轉回 Timestamp
+function _reviveTimestamps(val, Timestamp){
+  if(Array.isArray(val)) return val.map(function(v){ return _reviveTimestamps(v, Timestamp); });
+  if(!val || typeof val !== 'object') return val;
+  var keys = Object.keys(val);
+  if(typeof val.seconds === 'number' && typeof val.nanoseconds === 'number' &&
+     keys.every(function(k){ return k==='seconds' || k==='nanoseconds' || k==='type'; })){
+    return new Timestamp(val.seconds, val.nanoseconds);
+  }
+  var out = {};
+  keys.forEach(function(k){ out[k] = _reviveTimestamps(val[k], Timestamp); });
+  return out;
+}
 async function execImportData(){
   if(!window._coupleId||!window._fsOps){ showToast('請先配對'); return; }
   var ta = document.getElementById('importDataText');
@@ -8843,7 +8856,7 @@ async function execImportData(){
   if(!text){ showToast('請選擇檔案或貼上 JSON 內容'); return; }
   try {
     var data = JSON.parse(text);
-    var {collection, addDoc, serverTimestamp, deleteDoc, getDocs, doc, setDoc} = window._fsOps;
+    var {collection, addDoc, serverTimestamp, deleteDoc, getDocs, doc, setDoc, Timestamp} = window._fsOps;
     var colMap = { list:'list', rests:'rests', challenges:'challenges' };
     // 這些集合沿用匯出檔裡的文件 id（cookLogs.recipeId 指向食譜 id、回顧 id 是季度/年份）
     var idColMap = { recipes:'recipes', cookLogs:'cookLogs', events:'events', recaps:'recaps' };
@@ -8860,7 +8873,7 @@ async function execImportData(){
       await Promise.all(delPromises);
       // 寫入匯入資料
       for(var i=0;i<data[colKey].length;i++){
-        var item = Object.assign({}, data[colKey][i]);
+        var item = _reviveTimestamps(Object.assign({}, data[colKey][i]), Timestamp);
         delete item.id;   // 讓 Firestore 自動產生新 ID
         delete item.restoredAt;
         // 保留原始 createdAt 字串，補上 serverTimestamp
@@ -8876,7 +8889,7 @@ async function execImportData(){
       await Promise.all(idSnap.docs.map(function(d){ return deleteDoc(d.ref); }));
       // 寫入匯入資料，沿用原本的文件 id
       for(var j=0;j<data[idKey].length;j++){
-        var rec = Object.assign({}, data[idKey][j]);
+        var rec = _reviveTimestamps(Object.assign({}, data[idKey][j]), Timestamp);
         var docId = (typeof rec.id === 'string' && rec.id) ? rec.id : null;
         delete rec.id;
         delete rec.restoredAt;
