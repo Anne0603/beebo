@@ -8796,8 +8796,16 @@ function doExportMemoryReport(){
   showToast('報告已下載，用瀏覽器開啟可列印成 PDF ✓');
 }
 
-function exportData(){
+async function exportData(){
   if(!window._coupleId){ showToast('請先配對'); return; }
+  var recaps = [];
+  if(window._db && window._fsOps){
+    try {
+      var {collection, getDocs} = window._fsOps;
+      var recapSnap = await getDocs(collection(window._db,'couples',window._coupleId,'recaps'));
+      recapSnap.forEach(function(d){ recaps.push(Object.assign({id: d.id}, d.data())); });
+    } catch(e){ console.error('[exportData] recaps', e); }
+  }
   var data = {
     exportAt: new Date().toISOString(),
     coupleId: window._coupleId,
@@ -8809,6 +8817,10 @@ function exportData(){
     challenges: (typeof CHALS !== 'undefined' ? CHALS : []),
     quotes: (typeof QUOTES !== 'undefined' ? QUOTES : []),
     memories: (typeof MEMS !== 'undefined' ? MEMS : []),
+    recipes: (typeof RECIPES !== 'undefined' ? RECIPES : []),
+    cookLogs: (typeof COOKLOGS !== 'undefined' ? COOKLOGS : []),
+    events: (typeof EVENTS !== 'undefined' ? EVENTS : []),
+    recaps: recaps,
     messages: (window._messages || []).map(function(m){
       return {text: m.text, sender: m.senderName, time: m.createdAt && m.createdAt.toDate ? m.createdAt.toDate().toISOString() : ''};
     })
