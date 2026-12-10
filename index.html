@@ -306,7 +306,7 @@ input[type=file]{display:none;}
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithCredential, reauthenticateWithPopup, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getFirestore, doc, getDoc, setDoc, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, deleteDoc, getDocs, arrayUnion, enableIndexedDbPersistence, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, doc, getDoc, setDoc, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, deleteDoc, getDocs, arrayUnion, enableIndexedDbPersistence, Timestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyB7ItJLps_FErzeQ-1s9WtS7XfercGt4i4",
@@ -425,7 +425,7 @@ input[type=file]{display:none;}
     setTimeout(function(){ if(typeof window.checkQuarterlyRecaps==='function') window.checkQuarterlyRecaps(); }, 2500);
     setTimeout(function(){ if(typeof window.checkYearlyRecaps==='function') window.checkYearlyRecaps(); }, 4000);
     setTimeout(function(){ if(typeof window.checkOnThisDay==='function') window.checkOnThisDay(); }, 3000);
-    setTimeout(function(){ if(typeof window.checkYearlyCloudinaryReminder==='function') window.checkYearlyCloudinaryReminder(); }, 3500);
+    setTimeout(function(){ if(typeof window.checkSystemTodos==='function') window.checkSystemTodos(); }, 3500);
 
     // ── PIN 重置請求監聽（用 time 時間戳記去重複，避免舊狀態被重複觸發）──
     if(!window._pinResetUnsub) {
@@ -439,6 +439,9 @@ input[type=file]{display:none;}
         window._coupleData.adminUids = data.adminUids || [];
         window._coupleData.cloudinaryCloud = data.cloudinaryCloud || '';
         window._coupleData.cloudinaryPreset = data.cloudinaryPreset || '';
+        // 系統待辦：兩位管理員透過 couple 文件同步
+        window._coupleData.systemTodos = data.systemTodos;
+        if(typeof window.renderSystemTodos === 'function') window.renderSystemTodos();
         if(typeof window.DISCORD_WEBHOOK !== 'undefined') window.DISCORD_WEBHOOK = data.discordWebhook || '';
         if(data.listCatNames && typeof _applyCatNames === 'function') _applyCatNames(data);
         if(data.chalCatNames && typeof _applyChalCatNames === 'function') _applyChalCatNames(data);
@@ -839,7 +842,7 @@ window.startPairingCountdown = function(expiry, el) {
   window._db = db;
   window._auth = auth;
   // 暴露 Firestore 操作給非 module script 使用
-  window._fsOps = { collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, doc, getDoc, setDoc, deleteDoc, getDocs, arrayUnion, Timestamp };
+  window._fsOps = { collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, limit, updateDoc, doc, getDoc, setDoc, deleteDoc, getDocs, arrayUnion, Timestamp, runTransaction };
 
   // ── 留言系統 ──
   // Firestore 結構：couples/{coupleId}/messages/{msgId}
@@ -1543,6 +1546,7 @@ window.reauthenticateForPinReset = function() {
       <div class="sr" onclick="exportData()"><div class="sl"><div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/><polyline points="7,10 12,15 17,10" stroke="#A87848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="15" x2="12" y2="3" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/></svg></div><div class="slb">匯出資料（JSON）<div id="lastExportTime" style="font-size:10px;color:var(--sub);font-weight:400;margin-top:2px;">尚未匯出過</div></div></div><div class="sv">›</div></div>
       <div class="sr" onclick="openMo('importDataMo')"><div class="sl"><div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/><polyline points="7,10 12,15 17,10" stroke="#A87848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(180 12 12)"/><line x1="12" y1="9" x2="12" y2="21" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/></svg></div><div class="slb">還原資料（JSON 匯入）<div style="font-size:10px;color:#c62828;font-weight:400;margin-top:2px;">⚠️ 會覆蓋同 id 的資料</div></div></div><div class="sv">›</div></div>
 
+      <div class="sr" onclick="openSystemTodosMo()"><div class="sl"><div class="si" style="position:relative;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="17" rx="2" stroke="#A87848" stroke-width="1.5"/><path d="M8 10l2 2 4-4" stroke="#A87848" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="8" y1="16" x2="16" y2="16" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/></svg><div id="sysTodoDot" style="display:none;position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:#e53935;border:1.5px solid var(--card);"></div></div><div class="slb">系統待辦<div id="sysTodoSub" style="font-size:10px;color:var(--sub);font-weight:400;margin-top:2px;">備份、還原測試等定期維護</div></div></div><div class="sv">›</div></div>
       <div class="sr" onclick="openMo('notifyDelMo')"><div class="sl"><div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><polyline points="3,6 5,6 21,6" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2" stroke="#A87848" stroke-width="1.5"/></svg></div><div class="slb">通知自動刪除</div></div><div class="sv" id="notifyDelSv">30 天 ›</div></div>
       <div class="sr" onclick="openBindMo()"><div class="sl"><div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="#A87848" stroke-width="1.5" stroke-linecap="round"/></svg></div><div class="slb">帳號綁定管理</div></div><div class="sv">›</div></div>
       <div id="superAdminOnlyWrap" style="display:none;">
@@ -2136,20 +2140,6 @@ window.reauthenticateForPinReset = function() {
 <div class="mo" id="cloudinarySettingsMo"><div class="mbox" style="max-height:90vh;overflow-y:auto;">
   <div class="mh"><span class="mtit">Cloudinary 照片設定</span><button class="mcl" onclick="closeMo('cloudinarySettingsMo')">×</button></div>
 
-  <!-- 年度提醒卡（預設隱藏，到期才顯示） -->
-  <div id="yearlyCheckCard" style="display:none;background:#FFE0DC;border:1px solid #FFAB9A;border-radius:14px;padding:14px;margin-bottom:16px;">
-    <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#B23A2E;font-size:13px;margin-bottom:8px;">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="#B23A2E" stroke-width="1.8"/><path d="M12 7v5l3 3" stroke="#B23A2E" stroke-width="1.8" stroke-linecap="round"/></svg>
-      年度提醒：該檢查用量與備份了
-    </div>
-    <div style="font-size:12px;color:var(--txt);line-height:1.8;margin-bottom:10px;">
-      每年這個時候提醒一次，確認以下兩件事：<br>
-      <b>1️⃣ 查用量</b>：登入 Cloudinary → 首頁點 <b>Go to Usage Reports</b> → 看 <b>Storage</b> 欄位的 MB 數字，確認離 25GB 上限還夠遠<br>
-      <b>2️⃣ 備份資料</b>：回設定 → 管理員專區 → 點「匯出資料」下載一份 JSON 備份
-    </div>
-    <button onclick="confirmYearlyCloudinaryCheck()" class="btn2 bpri" style="width:100%;">✅ 我已確認完成</button>
-  </div>
-
   <!-- 說明區 -->
   <div style="background:var(--lt);border-radius:14px;padding:14px;margin-bottom:16px;line-height:1.7;">
     <div style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--accent);font-size:13px;margin-bottom:8px;">
@@ -2242,6 +2232,22 @@ window.reauthenticateForPinReset = function() {
 
 
 
+<div class="mo" id="systemTodosMo"><div class="mbox" style="max-height:86vh;">
+  <div class="mh"><span class="mtit">系統待辦</span><button class="mcl" onclick="closeMo('systemTodosMo')">×</button></div>
+  <div style="font-size:11px;color:var(--sub);margin-bottom:10px;line-height:1.6;">定期維護事項，兩位管理員同步。到期時會發通知提醒。</div>
+  <div id="systemTodosList" style="display:flex;flex-direction:column;gap:8px;"></div>
+  <button class="btn2 bpri" style="width:100%;margin-top:12px;" onclick="openSystemTodoEdit('')">＋ 新增待辦</button>
+</div></div>
+<div class="mo" id="systemTodoEditMo"><div class="mbox">
+  <div class="mh"><span class="mtit" id="systemTodoEditTitle">新增待辦</span><button class="mcl" onclick="closeMo('systemTodoEditMo')">×</button></div>
+  <div style="display:flex;flex-direction:column;gap:10px;">
+    <div><div style="font-size:12px;color:var(--sub);margin-bottom:4px;">標題</div><input class="fi" id="sysTodoTitle" style="width:100%;box-sizing:border-box;" maxlength="60" placeholder="例如：每年匯出資料備份"></div>
+    <div><div style="font-size:12px;color:var(--sub);margin-bottom:4px;">備註</div><textarea class="fi" id="sysTodoNote" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;" maxlength="500" placeholder="步驟或說明（選填）"></textarea></div>
+    <div><div style="font-size:12px;color:var(--sub);margin-bottom:4px;">重複週期</div><select class="fi" id="sysTodoRepeat" style="width:100%;box-sizing:border-box;"><option value="once">只一次</option><option value="halfyear">每半年</option><option value="yearly">每年</option></select></div>
+    <div><div style="font-size:12px;color:var(--sub);margin-bottom:4px;">上次完成日期（尚未完成過就留空）</div><input class="fi" type="date" id="sysTodoLastDone" style="width:100%;box-sizing:border-box;"></div>
+    <div style="display:flex;gap:8px;"><button class="btn2 bsec" onclick="closeMo('systemTodoEditMo')">取消</button><button class="btn2 bpri" onclick="saveSystemTodo()">儲存</button></div>
+  </div>
+</div></div>
 <div class="mo" id="confirmMo"><div class="mbox" style="max-width:280px;">
   <div style="text-align:center;padding:8px 0 16px;">
     <div style="font-size:14px;color:var(--txt);font-weight:600;" id="confirmMoText">確定嗎？</div>
@@ -3580,58 +3586,255 @@ function delInspireItem(name){
   renderInspireMg(isChalTab ? 'chal' : 'list');
 }
 
-// ── 年度用量/備份提醒 ──
-function _yearlyCheckDueYear(today){
-  var y = today.getFullYear();
-  var dec31 = new Date(y, 11, 31);
-  return today >= dec31 ? y : y - 1;
+// ══════════════════════════════════════════
+// 系統待辦（管理員專區）
+// 資料存在 couples/{coupleId}.systemTodos（陣列），兩位管理員同步
+// 每項：{id, title, note, repeat:'once'|'halfyear'|'yearly', lastDone:'YYYY-MM-DD'|'',
+//        dueDate:'YYYY-MM-DD'（尚未完成過時的到期日）, notifiedDue:'YYYY-MM-DD'|''（已通知過的到期日）, createdAt}
+// ══════════════════════════════════════════
+var _SYS_TODO_REPEAT_LABEL = {once:'只一次', halfyear:'每半年', yearly:'每年'};
+var _sysTodoEditId = '';
+
+function _sysTodoEsc(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-function _renderYearlyCheckCard(){
-  var card = document.getElementById('yearlyCheckCard');
-  if(!card) return;
+function _sysTodoParse(str){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str||'');
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : null;
+}
+function _sysTodoAddMonths(str, months){
+  var d = _sysTodoParse(str);
+  if(!d) return '';
+  var day = d.getDate();
+  var t = new Date(d.getFullYear(), d.getMonth()+months, 1);
+  var last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+  t.setDate(Math.min(day, last));   // 例如 8/31 + 6 個月 → 2/28
+  return _localDateStr(t);
+}
+// 下次到期日；只一次且已完成 → ''（不再到期）
+function _sysTodoNextDue(t){
+  if(!t) return '';
+  if(t.lastDone){
+    if(t.repeat === 'halfyear') return _sysTodoAddMonths(t.lastDone, 6);
+    if(t.repeat === 'yearly') return _sysTodoAddMonths(t.lastDone, 12);
+    return '';
+  }
+  return t.dueDate || '';
+}
+function _sysTodoIsDue(t, todayStr){
+  var nd = _sysTodoNextDue(t);
+  return !!nd && nd <= (todayStr || _localDateStr(new Date()));
+}
+function _sysTodoList(){
   var cd = window._coupleData || {};
-  var dueYear = _yearlyCheckDueYear(new Date());
-  var confirmedYear = (typeof cd.yearlyCheckConfirmedYear === 'number') ? cd.yearlyCheckConfirmedYear : dueYear;
-  card.style.display = (confirmedYear < dueYear) ? 'block' : 'none';
+  return Array.isArray(cd.systemTodos) ? cd.systemTodos : [];
 }
-async function confirmYearlyCloudinaryCheck(){
-  if(!window._coupleId || !window._fsOps){ showToast('請先配對'); return; }
-  var dueYear = _yearlyCheckDueYear(new Date());
+function _sysTodoNewId(){
+  return 'st_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+}
+
+// 預設三項；年度 Cloudinary 提醒併入這裡（沿用舊的 yearlyCheckConfirmedYear 推算到期日）
+function _sysTodoDefaults(cd){
+  var today = new Date();
+  var todayStr = _localDateStr(today);
+  var yearEnd = today.getFullYear() + '-12-31';
+  var cloudDue = yearEnd;
+  if(typeof cd.yearlyCheckConfirmedYear === 'number'){
+    // 舊機制：確認過 N 年度 → 下一次在 N+1 年 12/31 到期
+    cloudDue = (cd.yearlyCheckConfirmedYear + 1) + '-12-31';
+  }
+  var now = Date.now();
+  return [
+    {id:'st_default_export', title:'每年匯出資料備份', repeat:'yearly', lastDone:'', dueDate:yearEnd, notifiedDue:'', createdAt:now,
+     note:'設定 → 管理員專區 → 匯出資料（JSON），把下載的檔案存到雲端硬碟或電腦。'},
+    {id:'st_default_cloudinary', title:'每年下載 Cloudinary 照片備份', repeat:'yearly', lastDone:'', dueDate:cloudDue, notifiedDue:'', createdAt:now,
+     note:'登入 cloudinary.com → Media Library 下載全部照片備份。\n順便查用量：Home → Go to Usage Reports → 看 Storage，確認離 25GB 上限還夠遠。'},
+    {id:'st_default_import_test', title:'測試匯入還原', repeat:'once', lastDone:'', dueDate:todayStr, notifiedDue:'', createdAt:now,
+     note:'用最近一次匯出的 JSON 到「還原資料（JSON 匯入）」測試一次，確認備份檔真的能還原。匯入會覆蓋同 id 的資料，不會刪除其他現有資料。'}
+  ];
+}
+
+// 以 transaction 讀寫 couple 文件的 systemTodos，避免兩位管理員同時修改時互相覆蓋
+// mutator(arr) 直接修改陣列；回傳 false 代表不需要寫入
+async function _sysTodoUpdate(mutator){
+  if(!window._coupleId || !window._fsOps) throw new Error('請先配對');
+  var {doc, runTransaction} = window._fsOps;
+  var ref = doc(window._db, 'couples', window._coupleId);
+  var result = await runTransaction(window._db, async function(tx){
+    var snap = await tx.get(ref);
+    var data = snap.exists() ? snap.data() : {};
+    var arr = Array.isArray(data.systemTodos) ? data.systemTodos.map(function(t){ return Object.assign({}, t); }) : null;
+    var res = mutator(arr, data);
+    if(res === false) return {written:false, arr:arr};
+    if(Array.isArray(res)) arr = res;
+    tx.set(ref, {systemTodos: arr}, {merge:true});
+    return {written:true, arr:arr};
+  });
+  if(result.written){
+    if(!window._coupleData) window._coupleData = {};
+    window._coupleData.systemTodos = result.arr;
+    renderSystemTodos();
+  }
+  return result;
+}
+
+function renderSystemTodos(){
+  var list = _sysTodoList();
+  var todayStr = _localDateStr(new Date());
+  var dueCount = list.filter(function(t){ return _sysTodoIsDue(t, todayStr); }).length;
+  var dot = document.getElementById('sysTodoDot');
+  if(dot) dot.style.display = dueCount ? 'block' : 'none';
+  var sub = document.getElementById('sysTodoSub');
+  if(sub){
+    sub.textContent = dueCount ? (dueCount + ' 項已到期') : '備份、還原測試等定期維護';
+    sub.style.color = dueCount ? '#c62828' : 'var(--sub)';
+  }
+  var el = document.getElementById('systemTodosList');
+  if(!el) return;
+  if(!list.length){
+    el.innerHTML = '<div style="text-align:center;color:var(--sub);padding:20px 0;font-size:12px;">目前沒有待辦</div>';
+    return;
+  }
+  // 已到期排最前面，其次依下次到期日，已完成的單次項目排最後
+  var sorted = list.slice().sort(function(a,b){
+    var da = _sysTodoNextDue(a) || '9999-99-99', db = _sysTodoNextDue(b) || '9999-99-99';
+    return da < db ? -1 : da > db ? 1 : 0;
+  });
+  el.innerHTML = sorted.map(function(t){
+    var due = _sysTodoIsDue(t, todayStr);
+    var nd = _sysTodoNextDue(t);
+    var finished = !nd && t.repeat === 'once' && t.lastDone;
+    var status;
+    if(due) status = '<span style="font-size:10px;font-weight:700;color:#fff;background:#e53935;padding:2px 7px;border-radius:8px;">已到期</span>';
+    else if(finished) status = '<span style="font-size:10px;font-weight:700;color:#2E7D32;background:#E8F5E9;padding:2px 7px;border-radius:8px;">已完成</span>';
+    else status = '';
+    var meta = _SYS_TODO_REPEAT_LABEL[t.repeat] || '只一次';
+    meta += ' · 上次完成：' + (t.lastDone || '尚未完成過');
+    if(nd) meta += ' · 下次到期：' + nd;
+    var id = _sysTodoEsc(t.id);
+    return '<div style="padding:11px 12px;border-radius:12px;background:var(--card2);border:1px solid '+(due?'#FFAB9A':'var(--bdr)')+';">'
+      + '<div style="display:flex;align-items:center;gap:6px;">'
+      +   (due ? '<span style="width:8px;height:8px;border-radius:50%;background:#e53935;flex-shrink:0;"></span>' : '')
+      +   '<div style="flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--txt);">'+_sysTodoEsc(t.title)+'</div>'+status
+      + '</div>'
+      + (t.note ? '<div style="font-size:11.5px;color:var(--txt);line-height:1.6;margin-top:5px;white-space:pre-wrap;">'+_sysTodoEsc(t.note)+'</div>' : '')
+      + '<div style="font-size:10.5px;color:var(--sub);margin-top:5px;">'+_sysTodoEsc(meta)+'</div>'
+      + '<div style="display:flex;gap:6px;margin-top:8px;">'
+      +   (finished ? '' : '<button class="btn2 bpri" style="font-size:12px;padding:7px;" onclick="markSystemTodoDone(\''+id+'\')">✓ 已完成</button>')
+      +   '<button class="btn2 bsec" style="font-size:12px;padding:7px;" onclick="openSystemTodoEdit(\''+id+'\')">編輯</button>'
+      +   '<button class="btn2 bsec" style="font-size:12px;padding:7px;color:#c62828;" onclick="deleteSystemTodo(\''+id+'\')">刪除</button>'
+      + '</div></div>';
+  }).join('');
+}
+window.renderSystemTodos = renderSystemTodos;
+
+function openSystemTodosMo(){
+  if(!_checkIsAdmin()){ showToast('只有管理員可以使用'); return; }
+  renderSystemTodos();
+  openMo('systemTodosMo');
+  // 第一次打開且還沒有資料時，建立預設項目
+  if(!Array.isArray((window._coupleData||{}).systemTodos)) checkSystemTodos();
+}
+window.openSystemTodosMo = openSystemTodosMo;
+
+function openSystemTodoEdit(id){
+  var t = id ? _sysTodoList().find(function(x){ return x.id === id; }) : null;
+  if(id && !t){ showToast('找不到這個待辦'); return; }
+  _sysTodoEditId = id || '';
+  document.getElementById('systemTodoEditTitle').textContent = id ? '編輯待辦' : '新增待辦';
+  document.getElementById('sysTodoTitle').value = t ? (t.title||'') : '';
+  document.getElementById('sysTodoNote').value = t ? (t.note||'') : '';
+  document.getElementById('sysTodoRepeat').value = t ? (t.repeat||'once') : 'yearly';
+  document.getElementById('sysTodoLastDone').value = t ? (t.lastDone||'') : '';
+  openMo('systemTodoEditMo');
+}
+window.openSystemTodoEdit = openSystemTodoEdit;
+
+async function saveSystemTodo(){
+  var title = (document.getElementById('sysTodoTitle').value||'').trim();
+  var note = (document.getElementById('sysTodoNote').value||'').trim();
+  var repeat = document.getElementById('sysTodoRepeat').value;
+  var lastDone = document.getElementById('sysTodoLastDone').value || '';
+  if(!title){ showToast('請輸入標題'); return; }
+  if(!_SYS_TODO_REPEAT_LABEL[repeat]) repeat = 'once';
+  if(lastDone && !_sysTodoParse(lastDone)){ showToast('日期格式不正確'); return; }
+  var editId = _sysTodoEditId;
   try{
-    var {doc, setDoc} = window._fsOps;
-    await setDoc(doc(window._db,'couples',window._coupleId), {yearlyCheckConfirmedYear: dueYear}, {merge:true});
-    if(window._coupleData) window._coupleData.yearlyCheckConfirmedYear = dueYear;
-    _renderYearlyCheckCard();
-    showToast('已確認，明年這個時候再提醒你們 ✓');
-  }catch(e){ console.error('[confirmYearlyCloudinaryCheck]', e); showToast('儲存失敗，請再試'); }
+    await _sysTodoUpdate(function(arr, data){
+      arr = arr || _sysTodoDefaults(data);
+      if(editId){
+        var t = arr.find(function(x){ return x.id === editId; });
+        if(!t) throw new Error('這個待辦已被刪除');
+        Object.assign(t, {title:title, note:note, repeat:repeat, lastDone:lastDone});
+        if(!t.dueDate) t.dueDate = _localDateStr(new Date());
+      } else {
+        // 新增的待辦：尚未完成過的話，從今天起算到期
+        arr.push({id:_sysTodoNewId(), title:title, note:note, repeat:repeat, lastDone:lastDone,
+                  dueDate:_localDateStr(new Date()), notifiedDue:'', createdAt:Date.now()});
+      }
+      return arr;
+    });
+    closeMo('systemTodoEditMo');
+    showToast(editId ? '已更新 ✓' : '已新增 ✓');
+  }catch(e){ console.error('[saveSystemTodo]', e); showToast('儲存失敗：'+e.message); }
 }
-window.confirmYearlyCloudinaryCheck = confirmYearlyCloudinaryCheck;
-async function _seedYearlyCheckBaseline(dueYear){
-  if(!window._coupleId || !window._fsOps) return;
+window.saveSystemTodo = saveSystemTodo;
+
+function markSystemTodoDone(id){
+  var todayStr = _localDateStr(new Date());
+  _sysTodoUpdate(function(arr){
+    var t = (arr||[]).find(function(x){ return x.id === id; });
+    if(!t) throw new Error('找不到這個待辦');
+    t.lastDone = todayStr;
+    return arr;
+  }).then(function(){
+    var t = _sysTodoList().find(function(x){ return x.id === id; });
+    var nd = _sysTodoNextDue(t);
+    showToast(nd ? '已完成 ✓ 下次到期：'+nd : '已完成 ✓');
+  }).catch(function(e){ console.error('[markSystemTodoDone]', e); showToast('儲存失敗：'+e.message); });
+}
+window.markSystemTodoDone = markSystemTodoDone;
+
+function deleteSystemTodo(id){
+  var t = _sysTodoList().find(function(x){ return x.id === id; });
+  if(!t) return;
+  confirmAction('刪除「'+t.title+'」？', function(){
+    _sysTodoUpdate(function(arr){
+      return (arr||[]).filter(function(x){ return x.id !== id; });
+    }).then(function(){ showToast('已刪除'); })
+      .catch(function(e){ console.error('[deleteSystemTodo]', e); showToast('刪除失敗：'+e.message); });
+  }, '刪除後無法復原');
+}
+window.deleteSystemTodo = deleteSystemTodo;
+
+// 啟動時檢查：沒有資料就建立預設項目；到期項目發通知（每個到期日只通知一次，兩位管理員共用紀錄）
+async function checkSystemTodos(){
   try{
-    var {doc, setDoc} = window._fsOps;
-    await setDoc(doc(window._db,'couples',window._coupleId), {yearlyCheckConfirmedYear: dueYear}, {merge:true});
-    if(window._coupleData) window._coupleData.yearlyCheckConfirmedYear = dueYear;
-  }catch(e){ console.error('[_seedYearlyCheckBaseline]', e); }
+    if(!window._coupleId || !window._fsOps || !_checkIsAdmin()) { renderSystemTodos(); return; }
+    var todayStr = _localDateStr(new Date());
+    var toNotify = [];
+    await _sysTodoUpdate(function(arr, data){
+      var changed = false;
+      if(!arr){ arr = _sysTodoDefaults(data); changed = true; }
+      toNotify = [];
+      arr.forEach(function(t){
+        if(!_sysTodoIsDue(t, todayStr)) return;
+        var nd = _sysTodoNextDue(t);
+        if(t.notifiedDue === nd) return;
+        t.notifiedDue = nd;
+        toNotify.push(t.title);
+        changed = true;
+      });
+      return changed ? arr : false;
+    });
+    // transaction 成功寫入後才發通知，避免兩位管理員各發一次
+    toNotify.forEach(function(title){
+      addNotif('⏰ 系統待辦到期：「'+_sysTodoEsc(title)+'」，點我去處理', 'systodo', false, {openSystemTodos:true});
+    });
+    renderSystemTodos();
+  }catch(e){ console.error('[checkSystemTodos]', e); }
 }
-function checkYearlyCloudinaryReminder(){
-  try{
-    var cd = window._coupleData || {};
-    var dueYear = _yearlyCheckDueYear(new Date());
-    if(typeof cd.yearlyCheckConfirmedYear !== 'number'){
-      // 第一次啟用這個功能：先靜默記錄基準點，避免把「功能上線前」的時間也算成逾期
-      _seedYearlyCheckBaseline(dueYear);
-      return;
-    }
-    var confirmedYear = cd.yearlyCheckConfirmedYear;
-    if(confirmedYear >= dueYear) return; // 已確認過，不用提醒
-    var todayStr = _localDateStr ? _localDateStr(new Date()) : new Date().toDateString();
-    if(window.localStorage && localStorage.getItem('beebo_last_yearlycheck_notif')===todayStr) return;
-    addNotif('⏰ 年度提醒：該去 Cloudinary 檢查用量、順便備份資料囉！點我看詳細步驟', 'cloudinary_yearly', false, {openCloudinarySettings:true});
-    if(window.localStorage) localStorage.setItem('beebo_last_yearlycheck_notif', todayStr);
-  }catch(e){ console.error('[checkYearlyCloudinaryReminder]', e); }
-}
-window.checkYearlyCloudinaryReminder = checkYearlyCloudinaryReminder;
+window.checkSystemTodos = checkSystemTodos;
 
 // ── Discord Webhook 設定管理 ──
 function openCloudinarySettingsMo(){
@@ -3640,7 +3843,6 @@ function openCloudinarySettingsMo(){
   var presetEl = document.getElementById('cloudinaryPresetInput');
   if(cloudEl) cloudEl.value = cd.cloudinaryCloud || '';
   if(presetEl) presetEl.value = cd.cloudinaryPreset || '';
-  _renderYearlyCheckCard();
   openMo('cloudinarySettingsMo');
 }
 async function saveCloudinarySettings(){
@@ -4078,19 +4280,19 @@ function renderNotifPage(){
     el.innerHTML = '<div style="text-align:center;color:var(--sub);padding:40px 0;font-size:13px;">目前沒有通知</div>';
     return;
   }
-  var icons = {info:'💬', chal:'⭐', list:'✅', mem:'📷', rest:'🍽️', cal:'📅', reminder:'🔔', recap:'✨', cloudinary_yearly:'⏰'};
+  var icons = {info:'💬', chal:'⭐', list:'✅', mem:'📷', rest:'🍽️', cal:'📅', reminder:'🔔', recap:'✨', cloudinary_yearly:'⏰', systodo:'⏰'};
   el.innerHTML = visible.map(function(n) {
     var d = new Date(n.time);
     var ts = (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes();
-    var isReminder = n.type === 'reminder' || n.type === 'cloudinary_yearly';
+    var isReminder = n.type === 'reminder' || n.type === 'cloudinary_yearly' || n.type === 'systodo';
     var bg = isReminder ? 'background:#FFF8E1;border:1px solid #FFE082;' : 'background:var(--card);';
     var isRecap = n.type === 'recap' && n.data && n.data.quarterId;
     var isMemLink = n.type === 'mem' && n.data && n.data.memId;
-    var isYearlyCheck = n.type === 'cloudinary_yearly' && n.data && n.data.openCloudinarySettings;
+    var isYearlyCheck = (n.type === 'cloudinary_yearly' && n.data && n.data.openCloudinarySettings) || (n.type === 'systodo' && n.data && n.data.openSystemTodos);
     var clickAttr = '';
     if(isRecap) clickAttr = ' onclick="goPageX(\'recap\');setTimeout(function(){openRecapDetail(\''+n.data.quarterId+'\');},60);" style="cursor:pointer;"';
     else if(isMemLink) clickAttr = ' onclick="openMemDetail(\''+n.data.memId+'\')" style="cursor:pointer;"';
-    else if(isYearlyCheck) clickAttr = ' onclick="goPage(\'settings\');setTimeout(function(){openCloudinarySettingsMo();},60);" style="cursor:pointer;"';
+    else if(isYearlyCheck) clickAttr = ' onclick="goPage(\'settings\');setTimeout(function(){openSystemTodosMo();},60);" style="cursor:pointer;"';
     return '<div'+clickAttr+' style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;'+bg+'border-radius:12px;box-shadow:0 2px 6px var(--shd);">'
       +'<div style="font-size:20px;flex-shrink:0;">'+(icons[n.type]||'🔔')+'</div>'
       +'<div style="flex:1;min-width:0;">'
@@ -8962,6 +9164,7 @@ function initSettingsPage(){
   var superWrap = document.getElementById('superAdminOnlyWrap');
   if(superWrap) superWrap.style.display = _isSuperAdmin() ? 'block' : 'none';
   updateLastExportDisplay();
+  if(typeof renderSystemTodos === 'function') renderSystemTodos();
 };
 
 // ── 暴露 _init 函數到 window（供 module script 呼叫）──
