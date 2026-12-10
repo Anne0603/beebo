@@ -2318,7 +2318,7 @@ window.reauthenticateForPinReset = function() {
     </div>
   </div>
 </div>
-<div class="mo" id="importDataMo"><div class="mbox"><div class="mh"><span class="mtit">還原資料（JSON 匯入）</span><button class="mcl" onclick="closeMo('importDataMo')">×</button></div><div style="display:flex;flex-direction:column;gap:12px;"><div style="font-size:12px;color:#c62828;background:#fdecea;padding:10px;border-radius:10px;">⚠️ 匯入將覆蓋 Firestore 中現有的清單、挑戰、餐廳記錄資料，無法復原。請確認後再操作。</div><div style="font-size:12px;color:var(--sub);">請選擇由「匯出資料（JSON）」下載的檔案，或直接貼上 JSON 內容。</div><button onclick="document.getElementById('importDataFile').click()" class="btn2 bsec" style="width:100%;font-size:12px;">📁 選擇 JSON 檔案（推薦）</button><input type="file" id="importDataFile" accept=".json,application/json" style="display:none;" onchange="loadImportDataFile(event)"><textarea class="fi" id="importDataText" rows="5" placeholder='或直接貼上 JSON 內容...' style="font-family:monospace;font-size:11px;resize:vertical;"></textarea><button class="btn2 bpri" style="background:#c62828;" onclick="execImportData()">⚠️ 確認還原（覆蓋現有資料）</button></div></div></div>
+<div class="mo" id="importDataMo"><div class="mbox"><div class="mh"><span class="mtit">還原資料（JSON 匯入）</span><button class="mcl" onclick="closeMo('importDataMo')">×</button></div><div style="display:flex;flex-direction:column;gap:12px;"><div style="font-size:12px;color:#c62828;background:#fdecea;padding:10px;border-radius:10px;">⚠️ 匯入將覆蓋 Firestore 中現有的清單、餐廳記錄、挑戰、食譜、煮的紀錄、行事曆事件、回顧資料（僅限匯入檔中有內容的項目），無法復原。請確認後再操作。</div><div style="font-size:12px;color:var(--sub);">請選擇由「匯出資料（JSON）」下載的檔案，或直接貼上 JSON 內容。</div><button onclick="document.getElementById('importDataFile').click()" class="btn2 bsec" style="width:100%;font-size:12px;">📁 選擇 JSON 檔案（推薦）</button><input type="file" id="importDataFile" accept=".json,application/json" style="display:none;" onchange="loadImportDataFile(event)"><textarea class="fi" id="importDataText" rows="5" placeholder='或直接貼上 JSON 內容...' style="font-family:monospace;font-size:11px;resize:vertical;"></textarea><button class="btn2 bpri" style="background:#c62828;" onclick="execImportData()">⚠️ 確認還原（覆蓋現有資料）</button></div></div></div>
 
 <div class="mo" id="exportMemFilterMo"><div class="mbox"><div class="mh"><span class="mtit">匯出回憶錄報告</span><button class="mcl" onclick="closeMo('exportMemFilterMo')">×</button></div><div style="display:flex;flex-direction:column;gap:12px;"><div style="font-size:12px;color:var(--sub);">可選擇只匯出特定時間範圍的回憶，留空表示全部匯出。</div><div class="fg"><label class="fl">開始日期（選填）</label><input class="fi" type="date" id="exportMemFrom"></div><div class="fg"><label class="fl">結束日期（選填）</label><input class="fi" type="date" id="exportMemTo"></div><button class="btn2 bpri" onclick="doExportMemoryReport()">📖 產生報告</button></div></div></div>
 <div class="mo" id="exportMo"><div class="mbox"><div class="mh"><span class="mtit">匯出資料</span><button class="mcl" onclick="closeMo('exportMo')">×</button></div><div style="display:flex;flex-direction:column;gap:10px;"><div class="card c14"><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:3px;">照片 ZIP 下載</div><div style="font-size:11px;color:var(--sub);">由管理員後台產生下載連結，需先在電腦端操作</div></div><div class="card c14"><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:3px;">回憶錄 PDF 匯出</div><div style="font-size:11px;color:var(--sub);">封面＋照片網格＋餐廳清單，可選單筆或全部</div></div><div class="card c14"><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:3px;">清單／餐廳／紀念日 Excel</div><div style="font-size:11px;color:var(--sub);">所有文字資料匯出為 Excel 試算表</div></div></div></div></div>
@@ -8843,8 +8843,10 @@ async function execImportData(){
   if(!text){ showToast('請選擇檔案或貼上 JSON 內容'); return; }
   try {
     var data = JSON.parse(text);
-    var {collection, addDoc, serverTimestamp, deleteDoc, getDocs} = window._fsOps;
+    var {collection, addDoc, serverTimestamp, deleteDoc, getDocs, doc, setDoc} = window._fsOps;
     var colMap = { list:'list', rests:'rests', challenges:'challenges' };
+    // 這些集合沿用匯出檔裡的文件 id（cookLogs.recipeId 指向食譜 id、回顧 id 是季度/年份）
+    var idColMap = { recipes:'recipes', cookLogs:'cookLogs', events:'events', recaps:'recaps' };
     var totalImported = 0;
     showToast('匯入中，請稍候...');
     for(var colKey in colMap){
@@ -8863,6 +8865,24 @@ async function execImportData(){
         delete item.restoredAt;
         // 保留原始 createdAt 字串，補上 serverTimestamp
         await addDoc(colRef, Object.assign(item, {restoredAt: serverTimestamp()}));
+        totalImported++;
+      }
+    }
+    for(var idKey in idColMap){
+      if(!Array.isArray(data[idKey]) || !data[idKey].length) continue;
+      var idColRef = collection(window._db,'couples',window._coupleId,idColMap[idKey]);
+      // 刪除現有資料
+      var idSnap = await getDocs(idColRef);
+      await Promise.all(idSnap.docs.map(function(d){ return deleteDoc(d.ref); }));
+      // 寫入匯入資料，沿用原本的文件 id
+      for(var j=0;j<data[idKey].length;j++){
+        var rec = Object.assign({}, data[idKey][j]);
+        var docId = (typeof rec.id === 'string' && rec.id) ? rec.id : null;
+        delete rec.id;
+        delete rec.restoredAt;
+        Object.assign(rec, {restoredAt: serverTimestamp()});
+        if(docId) await setDoc(doc(idColRef, docId), rec);
+        else await addDoc(idColRef, rec);   // 匯出檔缺 id 時才自動產生
         totalImported++;
       }
     }
